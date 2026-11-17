@@ -50,6 +50,7 @@ export type Reservation = {
 export type ReservationResult = {
   reservations: Reservation[]
   conflicts: Reservation[]
+  email_warnings: string[]
 }
 
 export type Page = 'agenda' | 'requests' | 'mine' | 'admin'

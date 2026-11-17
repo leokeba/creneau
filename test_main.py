@@ -4,11 +4,14 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+import main
+from backup import backup_database
 from main import connect, create_app, initialize_database
 
 
 @pytest.fixture
-def clients(tmp_path) -> Iterator[tuple[TestClient, TestClient]]:
+def clients(tmp_path, monkeypatch) -> Iterator[tuple[TestClient, TestClient]]:
+    monkeypatch.setattr(main, "send_email", lambda *_args: None)
     app = create_app(tmp_path / "test.sqlite3")
     admin = TestClient(app)
     admin.__enter__()
@@ -70,6 +73,39 @@ def test_database_connection_can_cross_fastapi_worker_threads(tmp_path):
         connection.close()
 
 
+def test_health_and_readiness_report_database_availability(tmp_path):
+    database_path = tmp_path / "ready.sqlite3"
+    with TestClient(create_app(database_path)) as client:
+        assert client.get("/api/health").json() == {"status": "ok"}
+        assert client.get("/api/ready").json() == {"status": "ready"}
+        database_path.unlink()
+        assert client.get("/api/ready").status_code == 503
+
+
+def test_sqlite_backup_is_consistent_and_never_overwrites(tmp_path):
+    source = tmp_path / "source.sqlite3"
+    destination = tmp_path / "backups" / "copy.sqlite3"
+    connection = connect(source)
+    try:
+        connection.execute("CREATE TABLE sample (value TEXT NOT NULL)")
+        connection.execute("INSERT INTO sample VALUES ('preserved')")
+        connection.commit()
+    finally:
+        connection.close()
+
+    assert backup_database(source, destination) == destination.resolve()
+    backup = connect(destination)
+    try:
+        assert backup.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert backup.execute("SELECT value FROM sample").fetchone()[0] == "preserved"
+    finally:
+        backup.close()
+    with pytest.raises(FileExistsError):
+        backup_database(source, destination)
+    with pytest.raises(ValueError):
+        backup_database(source, source)
+
+
 def test_existing_database_migration_adds_member_access_fields(tmp_path):
     database_path = tmp_path / "legacy.sqlite3"
     connection = connect(database_path)
@@ -103,8 +139,12 @@ def test_existing_database_migration_adds_member_access_fields(tmp_path):
         invitation_table = connection.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'invitations'"
         ).fetchone()
+        auth_failure_table = connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'auth_failures'"
+        ).fetchone()
         assert admin["active"] == 1
         assert invitation_table is not None
+        assert auth_failure_table is not None
     finally:
         connection.close()
 
@@ -222,6 +262,132 @@ def test_invitation_and_member_management_are_admin_only(clients):
     assert member.get("/api/members").status_code == 403
     admin_id = admin.get("/api/session").json()["user"]["id"]
     assert admin.patch(f"/api/members/{admin_id}", json={"active": False}).status_code == 409
+
+
+def test_login_rate_limit_rejects_repeated_failures(clients):
+    _, member = clients
+    for _ in range(5):
+        assert member.post(
+            "/api/auth/login",
+            json={"email": "sam@example.com", "password": "wrong-password"},
+        ).status_code == 401
+    limited = member.post(
+        "/api/auth/login",
+        json={"email": "sam@example.com", "password": "secure-password"},
+    )
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"] == "900"
+
+
+def test_invitation_email_sends_the_existing_shareable_link(clients, monkeypatch):
+    admin, _ = clients
+    invitation = admin.post("/api/invitations").json()
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setenv("CRENEAU_PUBLIC_URL", "https://creneau.example")
+    monkeypatch.setenv("CRENEAU_EMAIL_FROM", "reservations@example.com")
+    monkeypatch.setattr(main, "send_email", lambda *args: sent.append(args))
+
+    response = admin.post(
+        f"/api/invitations/{invitation['id']}/email",
+        json={"email": "new-member@example.com", "token": invitation["token"]},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"sent": True}
+    assert sent[0][0] == "new-member@example.com"
+    assert sent[0][1] == "Votre invitation à rejoindre Créneau"
+    assert f"https://creneau.example/?invite={invitation['token']}" in sent[0][2]
+
+
+def test_smtp_sender_uses_starttls_and_optional_workspace_auth(monkeypatch):
+    sent = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            sent.append(("connect", host, port, timeout))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def ehlo(self):
+            sent.append(("ehlo",))
+
+        def starttls(self, context):
+            sent.append(("starttls", context))
+
+        def login(self, username, password):
+            sent.append(("login", username, password))
+
+        def send_message(self, message):
+            sent.append(("message", message))
+
+    monkeypatch.setenv("CRENEAU_EMAIL_FROM", "reservations@example.com")
+    monkeypatch.setenv("CRENEAU_SMTP_USERNAME", "mailer@example.com")
+    monkeypatch.setenv("CRENEAU_SMTP_PASSWORD", "test-only-password")
+    monkeypatch.setattr(main.smtplib, "SMTP", FakeSMTP)
+
+    main.send_email("member@example.com", "Subject", "Body")
+
+    assert sent[0] == ("connect", "smtp-relay.gmail.com", 587, main.SMTP_TIMEOUT_SECONDS)
+    assert [item[0] for item in sent].count("starttls") == 1
+    assert ("login", "mailer@example.com", "test-only-password") in sent
+    message = next(item[1] for item in sent if item[0] == "message")
+    assert message["To"] == "member@example.com"
+    assert message.get_content().strip() == "Body"
+
+
+def test_booking_emails_cover_requests_and_decisions(clients, monkeypatch):
+    admin, member = clients
+    sent: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(main, "send_email", lambda *args: sent.append(args))
+    created = create_request(member, "2026-11-19T10:00:00Z", "2026-11-19T11:00:00Z")
+    assert created.status_code == 201
+    reservation_id = created.json()["reservations"][0]["id"]
+    assert sent[0][0] == "ada@example.com"
+    assert sent[0][1] == "Nouvelle demande de réservation"
+    assert created.json()["email_warnings"] == []
+
+    approved = admin.patch(f"/api/reservations/{reservation_id}", json={"action": "approve"})
+    assert approved.status_code == 200
+    assert sent[1][0] == "sam@example.com"
+    assert sent[1][1] == "Votre réservation est confirmée"
+
+    cancelled = admin.patch(f"/api/reservations/{reservation_id}", json={"action": "cancel"})
+    assert cancelled.status_code == 200
+    assert sent[2][0] == "sam@example.com"
+    assert sent[2][1] == "Votre réservation a été annulée"
+
+    rejected_request = create_request(member, "2026-11-20T10:00:00Z", "2026-11-20T11:00:00Z")
+    rejected_id = rejected_request.json()["reservations"][0]["id"]
+    rejected = admin.patch(
+        f"/api/reservations/{rejected_id}",
+        json={"action": "reject", "rejection_reason": "Espace indisponible"},
+    )
+    assert rejected.status_code == 200
+    assert sent[-1][0] == "sam@example.com"
+    assert sent[-1][1] == "Votre demande n’a pas été retenue"
+    assert "Espace indisponible" in sent[-1][2]
+
+
+def test_booking_succeeds_and_reports_email_delivery_failures(clients, monkeypatch):
+    _, member = clients
+
+    def fail_email(*args):
+        raise main.EmailDeliveryError("SMTP unavailable")
+
+    monkeypatch.setattr(main, "send_email", fail_email)
+    response = create_request(member, "2026-11-21T10:00:00Z", "2026-11-21T11:00:00Z")
+
+    assert response.status_code == 201
+    assert response.json()["email_warnings"] == [
+        "L’action a réussi, mais un e-mail n’a pas pu être envoyé."
+    ]
+    assert response.json()["reservations"][0]["id"] in {
+        item["id"] for item in member.get("/api/my-reservations").json()
+    }
 
 
 def test_custom_weekday_requests_create_individual_occurrences(clients):

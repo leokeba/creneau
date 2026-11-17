@@ -51,6 +51,11 @@ export const api = {
   createInvitation: () =>
     request<{ id: string; expires_at: string; token: string }>('/api/invitations', { method: 'POST' }),
   revokeInvitation: (id: string) => request<void>(`/api/invitations/${id}`, { method: 'DELETE' }),
+  emailInvitation: (id: string, email: string, token: string) =>
+    request<{ sent: boolean }>(`/api/invitations/${id}/email`, {
+      method: 'POST',
+      body: JSON.stringify({ email, token }),
+    }),
   spaces: () => request<Space[]>('/api/spaces'),
   reservations: (from: Date, to: Date) => {
     const query = new URLSearchParams({

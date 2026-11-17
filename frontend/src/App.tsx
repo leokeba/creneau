@@ -687,6 +687,8 @@ function MemberManager() {
   const [members, setMembers] = useState<Member[]>([])
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [inviteUrl, setInviteUrl] = useState('')
+  const [inviteDetails, setInviteDetails] = useState<{ id: string; token: string } | null>(null)
+  const [inviteEmail, setInviteEmail] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(true)
@@ -716,9 +718,11 @@ function MemberManager() {
       const created = await api.createInvitation()
       const url = new URL(window.location.href)
       url.searchParams.set('invite', created.token)
+      setInviteDetails({ id: created.id, token: created.token })
       setInviteUrl(url.toString())
+      setInviteEmail('')
       await loadManagementData()
-      setNotice('Invitation créée. Copiez le lien avant de quitter cette page.')
+      setNotice('Invitation créée. Copiez le lien ou envoyez-le par e-mail avant de quitter cette page.')
     } catch (createError) {
       setError(messageFrom(createError))
     } finally {
@@ -734,6 +738,21 @@ function MemberManager() {
       setNotice('Lien copié dans le presse-papiers.')
     } catch (copyError) {
       setError(`Copie automatique impossible : ${messageFrom(copyError)} Sélectionnez le lien pour le copier manuellement.`)
+    }
+  }
+
+  async function emailInvite() {
+    if (!inviteDetails || !inviteEmail.trim()) return
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      await api.emailInvitation(inviteDetails.id, inviteEmail.trim(), inviteDetails.token)
+      setNotice('Invitation envoyée par e-mail.')
+    } catch (sendError) {
+      setError(messageFrom(sendError))
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -822,6 +841,8 @@ function MemberManager() {
           <div className="invite-link-box">
             <label htmlFor="invite-link">Lien d’invitation · affiché uniquement ici</label>
             <div><input id="invite-link" readOnly value={inviteUrl} /><button className="button button-quiet" onClick={() => void copyInvite()} type="button"><Copy size={14} /> Copier</button></div>
+            <label htmlFor="invite-email">Envoyer aussi à une adresse e-mail</label>
+            <div><input autoComplete="email" id="invite-email" onChange={(event) => setInviteEmail(event.target.value)} placeholder="nom@organisation.fr" type="email" value={inviteEmail} /><button className="button button-quiet" disabled={busy || !inviteEmail.trim()} onClick={() => void emailInvite()} type="button"><ArrowRight size={14} /> Envoyer</button></div>
           </div>
         )}
         {invitations.length > 0 && (
@@ -1168,14 +1189,16 @@ function App() {
     try {
       if (bookingMode === 'create') {
         const result = await api.createReservation(body)
-        setNotice(result.conflicts.length > 0
+        const baseNotice = result.conflicts.length > 0
           ? `Demande envoyée. Attention : ${result.conflicts.length} réservation(s) se chevauchent dans cette salle.`
-          : 'Votre demande a bien été envoyée.')
+          : 'Votre demande a bien été envoyée.'
+        setNotice(`${baseNotice}${result.email_warnings.length > 0 ? ` ${result.email_warnings[0]}` : ''}`)
       } else if (bookingReservation) {
-        await updateWithConflictConfirmation(bookingReservation.id, body)
-        setNotice(body.action === 'recurrence'
+        const result = await updateWithConflictConfirmation(bookingReservation.id, body)
+        const baseNotice = body.action === 'recurrence'
           ? 'La répétition a été modifiée.'
-          : bookingMode === 'edit' ? 'Votre demande a été modifiée.' : 'La réservation a été déplacée.')
+          : bookingMode === 'edit' ? 'Votre demande a été modifiée.' : 'La réservation a été déplacée.'
+        setNotice(`${baseNotice}${result.email_warnings.length > 0 ? ` ${result.email_warnings[0]}` : ''}`)
       }
       setBookingMode(null)
       setSelectedReservation(null)
@@ -1209,12 +1232,13 @@ function App() {
     if (action === 'cancel' && !window.confirm('Annuler cette réservation ?')) return
     setBusy(true)
     try {
-      await updateWithConflictConfirmation(reservation.id, {
+      const result = await updateWithConflictConfirmation(reservation.id, {
         action,
         scope,
         rejection_reason: reason,
       })
-      setNotice(action === 'approve' ? 'La demande a été acceptée.' : action === 'reject' ? 'La demande a été refusée.' : 'La réservation a été annulée.')
+      const baseNotice = action === 'approve' ? 'La demande a été acceptée.' : action === 'reject' ? 'La demande a été refusée.' : 'La réservation a été annulée.'
+      setNotice(`${baseNotice}${result.email_warnings.length > 0 ? ` ${result.email_warnings[0]}` : ''}`)
       setSelectedReservation(null)
       await loadData()
     } catch (error) {

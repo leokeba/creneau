@@ -16,6 +16,7 @@ wheels/
 
 # Local application data
 data/
+backups/
 
 # Frontend dependencies and build output
 frontend/node_modules/

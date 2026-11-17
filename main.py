@@ -2,25 +2,35 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
 import sqlite3
+import smtplib
+import ssl
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
 from datetime import date, datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formataddr
 from pathlib import Path
 from typing import Generator, Literal
+from urllib.parse import quote, urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 SESSION_COOKIE = "creneau_session"
 SESSION_DAYS = 14
+AUTH_FAILURE_LIMIT = 5
+AUTH_FAILURE_WINDOW_SECONDS = 900
+SMTP_TIMEOUT_SECONDS = 10
 MAX_OCCURRENCES = 52
 MAX_RECURRENCE_DAYS = 366
 DEFAULT_DB_PATH = Path(os.environ.get("CRENEAU_DB_PATH", "data/creneau.sqlite3"))
+logger = logging.getLogger(__name__)
 
 
 def connect(database_path: Path) -> sqlite3.Connection:
@@ -60,6 +70,13 @@ def initialize_database(database_path: Path) -> None:
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 expires_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS auth_failures (
+                id INTEGER PRIMARY KEY,
+                key_hash TEXT NOT NULL,
+                attempted_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS auth_failures_key_time_idx
+                ON auth_failures(key_hash, attempted_at);
             CREATE TABLE IF NOT EXISTS spaces (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL UNIQUE,
@@ -168,6 +185,210 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 def session_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def auth_rate_limit_key(request: Request, identity: str | None = None) -> str:
+    client_ip = request.client.host if request.client else "unknown"
+    value = f"{client_ip}|{identity or ''}".encode()
+    return hashlib.sha256(value).hexdigest()
+
+
+def enforce_auth_rate_limit(
+    connection: sqlite3.Connection,
+    key_hash: str,
+) -> None:
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(seconds=AUTH_FAILURE_WINDOW_SECONDS)
+    connection.execute(
+        "DELETE FROM auth_failures WHERE attempted_at <= ?",
+        (window_start.isoformat(timespec="seconds"),),
+    )
+    connection.commit()
+    attempts = connection.execute(
+        "SELECT COUNT(*) FROM auth_failures WHERE key_hash = ? AND attempted_at > ?",
+        (key_hash, window_start.isoformat(timespec="seconds")),
+    ).fetchone()[0]
+    if attempts >= AUTH_FAILURE_LIMIT:
+        raise HTTPException(
+            429,
+            "Trop de tentatives. Réessayez dans quelques minutes.",
+            headers={"Retry-After": str(AUTH_FAILURE_WINDOW_SECONDS)},
+        )
+
+
+def record_auth_failure(connection: sqlite3.Connection, key_hash: str) -> None:
+    connection.execute(
+        "INSERT INTO auth_failures (key_hash, attempted_at) VALUES (?, ?)",
+        (key_hash, utc_now()),
+    )
+    connection.commit()
+
+
+def clear_auth_failures(connection: sqlite3.Connection, key_hash: str) -> None:
+    connection.execute("DELETE FROM auth_failures WHERE key_hash = ?", (key_hash,))
+
+
+class EmailConfigurationError(Exception):
+    pass
+
+
+class EmailDeliveryError(Exception):
+    pass
+
+
+def valid_email_address(value: str) -> bool:
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value))
+
+
+def send_email(recipient: str, subject: str, body: str) -> None:
+    sender = os.environ.get("CRENEAU_EMAIL_FROM", "").strip()
+    host = os.environ.get("CRENEAU_SMTP_HOST", "smtp-relay.gmail.com").strip()
+    try:
+        port = int(os.environ.get("CRENEAU_SMTP_PORT", "587"))
+    except ValueError as error:
+        raise EmailConfigurationError("CRENEAU_SMTP_PORT must be a valid port number.") from error
+    username = os.environ.get("CRENEAU_SMTP_USERNAME", "").strip()
+    password = os.environ.get("CRENEAU_SMTP_PASSWORD", "")
+    if not valid_email_address(sender):
+        raise EmailConfigurationError("Set CRENEAU_EMAIL_FROM to a valid Workspace sender address.")
+    if not host or not 1 <= port <= 65535:
+        raise EmailConfigurationError("Set a valid CRENEAU_SMTP_HOST and CRENEAU_SMTP_PORT.")
+    if bool(username) != bool(password):
+        raise EmailConfigurationError(
+            "Set both CRENEAU_SMTP_USERNAME and CRENEAU_SMTP_PASSWORD, or neither."
+        )
+    if not valid_email_address(recipient):
+        raise EmailConfigurationError("The recipient email address is invalid.")
+
+    message = EmailMessage()
+    message["From"] = formataddr(("Créneau", sender))
+    message["To"] = recipient
+    message["Subject"] = subject
+    message.set_content(body)
+    try:
+        with smtplib.SMTP(host, port, timeout=SMTP_TIMEOUT_SECONDS) as client:
+            client.ehlo()
+            client.starttls(context=ssl.create_default_context())
+            client.ehlo()
+            if username:
+                client.login(username, password)
+            client.send_message(message)
+    except (OSError, smtplib.SMTPException) as error:
+        raise EmailDeliveryError("Google Workspace could not deliver the message.") from error
+
+
+def send_notification_emails(
+    recipients: list[str],
+    subject: str,
+    body: str,
+    event: str,
+) -> list[str]:
+    warnings: list[str] = []
+    for recipient in dict.fromkeys(recipients):
+        try:
+            send_email(recipient, subject, body)
+        except EmailConfigurationError as error:
+            logger.warning("Email configuration prevents %s notification: %s", event, error)
+            warnings.append("L’action a réussi, mais la configuration e-mail est incomplète.")
+            break
+        except EmailDeliveryError:
+            logger.exception("Email delivery failed for %s notification.", event)
+            warnings.append("L’action a réussi, mais un e-mail n’a pas pu être envoyé.")
+    return warnings
+
+
+def invite_url(token: str) -> str:
+    base_url = os.environ.get("CRENEAU_PUBLIC_URL", "").strip().rstrip("/")
+    if not base_url:
+        raise EmailConfigurationError("Set CRENEAU_PUBLIC_URL to the public Créneau URL.")
+    parsed = urlsplit(base_url)
+    if not parsed.netloc or parsed.scheme not in {"https", "http"}:
+        raise EmailConfigurationError("CRENEAU_PUBLIC_URL must be an absolute HTTP or HTTPS URL.")
+    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
+        raise EmailConfigurationError("CRENEAU_PUBLIC_URL must use HTTPS outside localhost.")
+    return f"{base_url}/?invite={quote(token, safe='')}"
+
+
+def booking_lines(reservations: list[dict[str, object]]) -> str:
+    lines = []
+    for reservation in reservations:
+        start = datetime.fromisoformat(str(reservation["starts_at"])).astimezone(timezone.utc)
+        end = datetime.fromisoformat(str(reservation["ends_at"])).astimezone(timezone.utc)
+        lines.append(
+            f"- {reservation['title']} — {start:%d/%m/%Y %H:%M}–{end:%H:%M} UTC"
+        )
+    return "\n".join(lines)
+
+
+def notify_new_booking_request(
+    connection: sqlite3.Connection,
+    reservations: list[dict[str, object]],
+) -> list[str]:
+    if not reservations:
+        return []
+    recipients = [
+        row["email"]
+        for row in connection.execute(
+            "SELECT email FROM users WHERE role = 'admin' AND active = 1"
+        ).fetchall()
+    ]
+    first = reservations[0]
+    count_text = f"{len(reservations)} occurrence(s)" if len(reservations) > 1 else "une occurrence"
+    body = (
+        f"Bonjour,\n\n{first['organizer']} a envoyé une demande pour "
+        f"{first['title']} ({count_text}) :\n\n{booking_lines(reservations)}\n\n"
+        "Connectez-vous à Créneau pour la consulter."
+    )
+    return send_notification_emails(
+        recipients,
+        "Nouvelle demande de réservation",
+        body,
+        str(first["id"]),
+    )
+
+
+def notify_reservation_change(
+    connection: sqlite3.Connection,
+    action: str,
+    reservations: list[dict[str, object]],
+) -> list[str]:
+    if action not in {"approve", "reject", "cancel"}:
+        return []
+    grouped: dict[str, list[dict[str, object]]] = {}
+    for reservation in reservations:
+        grouped.setdefault(str(reservation["user_id"]), []).append(reservation)
+    if not grouped:
+        return []
+    placeholders = ",".join("?" for _ in grouped)
+    users = connection.execute(
+        f"SELECT id, email FROM users WHERE active = 1 AND id IN ({placeholders})",
+        tuple(grouped),
+    ).fetchall()
+    if action == "approve":
+        subject, verb = "Votre réservation est confirmée", "a été confirmée"
+    elif action == "reject":
+        subject, verb = "Votre demande n’a pas été retenue", "a été refusée"
+    else:
+        subject, verb = "Votre réservation a été annulée", "a été annulée"
+    warnings: list[str] = []
+    for user in users:
+        items = grouped[user["id"]]
+        first = items[0]
+        body = (
+            f"Bonjour {first['organizer']},\n\nVotre demande « {first['title']} » "
+            f"{verb} ({len(items)} occurrence(s)) :\n\n{booking_lines(items)}"
+        )
+        if action == "reject" and first["rejection_reason"]:
+            body += f"\n\nMotif : {first['rejection_reason']}"
+        warnings.extend(
+            send_notification_emails(
+                [user["email"]],
+                subject,
+                body + "\n\n— Créneau",
+                str(first["id"]),
+            )
+        )
+    return warnings
 
 
 def parse_datetime(value: str) -> datetime:
@@ -347,6 +568,11 @@ class LoginInput(BaseModel):
 
 class MemberStatusInput(BaseModel):
     active: bool
+
+
+class InvitationEmailInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    token: str = Field(min_length=16, max_length=256)
 
 
 class SpaceInput(BaseModel):
@@ -681,6 +907,23 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
     app = FastAPI(title="Créneau", version="0.1.0", lifespan=lifespan)
     app.state.database_path = database_path
 
+    @app.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/api/ready")
+    def readiness(request: Request) -> dict[str, str]:
+        database_path = request.app.state.database_path
+        if not database_path.is_file():
+            raise HTTPException(503, "La base de données n’est pas disponible.")
+        try:
+            with closing(connect(database_path)) as connection:
+                connection.execute("SELECT COUNT(*) FROM users").fetchone()
+        except (OSError, sqlite3.Error) as error:
+            logger.exception("Créneau database readiness check failed.")
+            raise HTTPException(503, "La base de données n’est pas disponible.") from error
+        return {"status": "ready"}
+
     @app.get("/api/session")
     def get_session(
         request: Request,
@@ -704,12 +947,15 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
     @app.post("/api/auth/register")
     def register(
         payload: RegisterInput,
+        request: Request,
         response: Response,
         connection: sqlite3.Connection = Depends(get_connection),
     ) -> dict[str, object]:
         email = payload.email.strip().lower()
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        if not valid_email_address(email):
             raise HTTPException(422, "Adresse e-mail invalide.")
+        rate_key = auth_rate_limit_key(request)
+        enforce_auth_rate_limit(connection, rate_key)
         try:
             connection.execute("BEGIN IMMEDIATE")
             has_users = connection.execute("SELECT EXISTS(SELECT 1 FROM users)").fetchone()[0]
@@ -717,6 +963,7 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
             if has_users:
                 if payload.invite_token is None:
                     connection.rollback()
+                    record_auth_failure(connection, rate_key)
                     raise HTTPException(403, "L’inscription se fait uniquement sur invitation.")
                 invitation = connection.execute(
                     """
@@ -728,6 +975,7 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
                 ).fetchone()
                 if invitation is None:
                     connection.rollback()
+                    record_auth_failure(connection, rate_key)
                     raise HTTPException(400, "Cette invitation est invalide, expirée ou déjà utilisée.")
             role = "member" if has_users else "admin"
             user_id = new_id()
@@ -757,14 +1005,17 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
                 )
                 if redemption.rowcount != 1:
                     connection.rollback()
+                    record_auth_failure(connection, rate_key)
                     raise HTTPException(
                         400,
                         "Cette invitation est invalide, expirée ou déjà utilisée.",
                     )
+            clear_auth_failures(connection, rate_key)
             create_session(connection, user_id, response)
             connection.commit()
         except sqlite3.IntegrityError as error:
             connection.rollback()
+            record_auth_failure(connection, rate_key)
             raise HTTPException(409, "Cette adresse e-mail est déjà utilisée.") from error
         return {
             "user": {
@@ -779,17 +1030,24 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
     @app.post("/api/auth/login")
     def login(
         payload: LoginInput,
+        request: Request,
         response: Response,
         connection: sqlite3.Connection = Depends(get_connection),
     ) -> dict[str, object]:
+        email = payload.email.strip().lower()
+        rate_key = auth_rate_limit_key(request, email)
+        enforce_auth_rate_limit(connection, rate_key)
         row = connection.execute(
             "SELECT * FROM users WHERE email = ?",
-            (payload.email.strip().lower(),),
+            (email,),
         ).fetchone()
         if row is None or not verify_password(payload.password, row["password_hash"]):
+            record_auth_failure(connection, rate_key)
             raise HTTPException(401, "Adresse e-mail ou mot de passe incorrect.")
         if not row["active"]:
+            record_auth_failure(connection, rate_key)
             raise HTTPException(403, "Ce compte a été désactivé. Contactez l’administration du lieu.")
+        clear_auth_failures(connection, rate_key)
         create_session(connection, row["id"], response)
         connection.commit()
         return {"user": safe_user(row)}
@@ -874,6 +1132,59 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
             )
             connection.commit()
         return Response(status_code=204)
+
+    @app.post("/api/invitations/{invitation_id}/email")
+    def email_invitation(
+        invitation_id: str,
+        payload: InvitationEmailInput,
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> dict[str, bool]:
+        del user
+        email = payload.email.strip().lower()
+        if not valid_email_address(email):
+            raise HTTPException(422, "Adresse e-mail invalide.")
+        invitation = connection.execute(
+            """
+            SELECT token_hash, expires_at, redeemed_at, revoked_at
+            FROM invitations WHERE id = ?
+            """,
+            (invitation_id,),
+        ).fetchone()
+        if invitation is None:
+            raise HTTPException(404, "Invitation introuvable.")
+        if not hmac.compare_digest(invitation["token_hash"], session_hash(payload.token)):
+            raise HTTPException(403, "Le lien d’invitation ne correspond pas.")
+        if (
+            invitation["redeemed_at"] is not None
+            or invitation["revoked_at"] is not None
+            or invitation["expires_at"] <= utc_now()
+        ):
+            raise HTTPException(409, "Cette invitation n’est plus utilisable.")
+        try:
+            url = invite_url(payload.token)
+            send_email(
+                email,
+                "Votre invitation à rejoindre Créneau",
+                (
+                    "Bonjour,\n\nVous êtes invité à rejoindre l’agenda partagé Créneau.\n\n"
+                    f"Créez votre compte avec ce lien à usage unique :\n{url}\n\n"
+                    "Ce lien expire dans 7 jours.\n\n— Créneau"
+                ),
+            )
+        except EmailConfigurationError as error:
+            logger.warning("Invitation email configuration is incomplete: %s", error)
+            raise HTTPException(
+                503,
+                "La messagerie n’est pas configurée. Le lien reste utilisable.",
+            ) from error
+        except EmailDeliveryError as error:
+            logger.exception("Invitation email delivery failed for invitation %s.", invitation_id)
+            raise HTTPException(
+                502,
+                "L’e-mail n’a pas pu être envoyé. Le lien reste utilisable.",
+            ) from error
+        return {"sent": True}
 
     @app.get("/api/members")
     def list_members(
@@ -1108,9 +1419,12 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
             ):
                 conflict_map[str(conflict["id"])] = conflict
         connection.commit()
+        changed = reservations_for(connection, ids)
+        email_warnings = notify_new_booking_request(connection, changed)
         return {
-            "reservations": reservations_for(connection, ids),
+            "reservations": changed,
             "conflicts": list(conflict_map.values()),
+            "email_warnings": email_warnings,
         }
 
     @app.patch("/api/reservations/{reservation_id}")
@@ -1322,9 +1636,11 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
                     },
                 )
         connection.commit()
+        email_warnings = notify_reservation_change(connection, payload.action, changed)
         return {
             "reservations": changed,
             "conflicts": list(conflicts_after_change.values()),
+            "email_warnings": email_warnings,
         }
 
     @app.get("/api/requests")
