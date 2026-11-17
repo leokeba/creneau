@@ -1073,6 +1073,159 @@
   padding: 18px;
 }
 
+.settings-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.member-settings {
+  display: grid;
+  gap: 20px;
+}
+
+.member-section + .member-section {
+  padding-top: 18px;
+  border-top: 1px solid #edede7;
+}
+
+.member-list,
+.invitation-list {
+  display: grid;
+  border-top: 1px solid #edede7;
+}
+
+.member-row {
+  display: grid;
+  grid-template-columns: 32px minmax(140px, 1fr) auto auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 57px;
+  border-bottom: 1px solid #f0efea;
+}
+
+.member-inactive .member-avatar,
+.member-inactive .member-details {
+  opacity: .58;
+}
+
+.member-avatar {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 50%;
+  color: #647568;
+  background: #edf2ec;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.member-details,
+.invitation-row > span {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.member-details strong,
+.invitation-row strong {
+  overflow: hidden;
+  color: #4b564d;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-details small,
+.invitation-row small {
+  overflow: hidden;
+  color: #8d938b;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.member-role,
+.member-state {
+  padding: 4px 7px;
+  border-radius: 20px;
+  font-size: 8px;
+  white-space: nowrap;
+}
+
+.member-role {
+  color: #69756b;
+  background: #f0f2ed;
+}
+
+.member-role.admin {
+  color: #866246;
+  background: #f8f0e9;
+}
+
+.member-state.active {
+  color: #5b7d63;
+  background: #edf4ee;
+}
+
+.member-state.inactive {
+  color: #9c6256;
+  background: #fbefeb;
+}
+
+.member-row .button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.invite-link-box {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 11px;
+  border: 1px solid #e8ebe4;
+  border-radius: 7px;
+  background: #fbfcfa;
+}
+
+.invite-link-box > label {
+  color: #667067;
+  font-size: 9px;
+}
+
+.invite-link-box > div {
+  display: flex;
+  gap: 7px;
+}
+
+.invite-link-box input {
+  font-size: 9px;
+}
+
+.invite-link-box .button {
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.invitation-list {
+  margin-top: 12px;
+}
+
+.invitation-row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #f0efea;
+}
+
+.member-notice {
+  color: #5e8068;
+  font-size: 10px;
+}
+
 .request-list {
   display: grid;
   gap: 11px;
@@ -2077,6 +2230,36 @@ select {
   .mine-panel,
   .settings-panel {
     padding: 11px;
+  }
+
+  .member-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+    gap: 7px;
+    padding: 8px 0;
+  }
+
+  .member-details {
+    grid-column: 2;
+  }
+
+  .member-role {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .member-state {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .member-row .button {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .invite-link-box > div {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .request-card {

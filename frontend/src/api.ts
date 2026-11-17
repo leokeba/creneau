@@ -1,4 +1,4 @@
-import type { Reservation, ReservationResult, Space, User } from './types'
+import type { Invitation, Member, Reservation, ReservationResult, Space, User } from './types'
 
 export class ApiError extends Error {
   status: number
@@ -39,11 +39,18 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   session: () => request<{ user: User | null; has_users: boolean }>('/api/session'),
-  register: (body: { name: string; email: string; password: string }) =>
+  register: (body: { name: string; email: string; password: string; invite_token?: string }) =>
     request<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { email: string; password: string }) =>
     request<{ user: User }>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  members: () => request<Member[]>('/api/members'),
+  updateMember: (id: string, active: boolean) =>
+    request<Member>(`/api/members/${id}`, { method: 'PATCH', body: JSON.stringify({ active }) }),
+  invitations: () => request<Invitation[]>('/api/invitations'),
+  createInvitation: () =>
+    request<{ id: string; expires_at: string; token: string }>('/api/invitations', { method: 'POST' }),
+  revokeInvitation: (id: string) => request<void>(`/api/invitations/${id}`, { method: 'DELETE' }),
   spaces: () => request<Space[]>('/api/spaces'),
   reservations: (from: Date, to: Date) => {
     const query = new URLSearchParams({

@@ -42,7 +42,18 @@ def initialize_database(database_path: Path) -> None:
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+                active INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS invitations (
+                id TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_by TEXT NOT NULL REFERENCES users(id),
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                redeemed_at TEXT,
+                redeemed_by TEXT REFERENCES users(id),
+                revoked_at TEXT
             );
             CREATE TABLE IF NOT EXISTS sessions (
                 token_hash TEXT PRIMARY KEY,
@@ -95,6 +106,13 @@ def initialize_database(database_path: Path) -> None:
             );
             """
         )
+        user_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(users)")
+        }
+        if "active" not in user_columns:
+            connection.execute(
+                "ALTER TABLE users ADD COLUMN active INTEGER NOT NULL DEFAULT 1"
+            )
         reservation_columns = {
             row["name"] for row in connection.execute("PRAGMA table_info(reservations)")
         }
@@ -166,12 +184,13 @@ def as_utc(value: datetime) -> str:
     return value.astimezone(timezone.utc).isoformat(timespec="minutes")
 
 
-def safe_user(row: sqlite3.Row) -> dict[str, str]:
+def safe_user(row: sqlite3.Row) -> dict[str, object]:
     return {
         "id": row["id"],
         "name": row["name"],
         "email": row["email"],
         "role": row["role"],
+        "active": bool(row["active"]),
     }
 
 
@@ -277,7 +296,7 @@ def current_user(
         """
         SELECT u.* FROM sessions s
         JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ? AND s.expires_at > ?
+        WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1
         """,
         (session_hash(token), utc_now()),
     ).fetchone()
@@ -318,11 +337,16 @@ class RegisterInput(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=10, max_length=128)
+    invite_token: str | None = Field(default=None, min_length=16, max_length=256)
 
 
 class LoginInput(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+
+class MemberStatusInput(BaseModel):
+    active: bool
 
 
 class SpaceInput(BaseModel):
@@ -668,7 +692,7 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
             row = connection.execute(
                 """
                 SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-                WHERE s.token_hash = ? AND s.expires_at > ?
+                WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1
                 """,
                 (session_hash(token), utc_now()),
             ).fetchone()
@@ -688,32 +712,69 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
             raise HTTPException(422, "Adresse e-mail invalide.")
         try:
             connection.execute("BEGIN IMMEDIATE")
-            role = (
-                "admin"
-                if connection.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
-                else "member"
-            )
+            has_users = connection.execute("SELECT EXISTS(SELECT 1 FROM users)").fetchone()[0]
+            invitation = None
+            if has_users:
+                if payload.invite_token is None:
+                    connection.rollback()
+                    raise HTTPException(403, "L’inscription se fait uniquement sur invitation.")
+                invitation = connection.execute(
+                    """
+                    SELECT id FROM invitations
+                    WHERE token_hash = ? AND redeemed_at IS NULL
+                      AND revoked_at IS NULL AND expires_at > ?
+                    """,
+                    (session_hash(payload.invite_token), utc_now()),
+                ).fetchone()
+                if invitation is None:
+                    connection.rollback()
+                    raise HTTPException(400, "Cette invitation est invalide, expirée ou déjà utilisée.")
+            role = "member" if has_users else "admin"
             user_id = new_id()
+            name = payload.name.strip()
             connection.execute(
                 """
-                INSERT INTO users (id, name, email, password_hash, role, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO users (id, name, email, password_hash, role, active, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
                 """,
                 (
                     user_id,
-                    payload.name.strip(),
+                    name,
                     email,
                     make_password_hash(payload.password),
                     role,
                     utc_now(),
                 ),
             )
+            if invitation is not None:
+                redemption = connection.execute(
+                    """
+                    UPDATE invitations SET redeemed_at = ?, redeemed_by = ?
+                    WHERE id = ? AND redeemed_at IS NULL AND revoked_at IS NULL
+                      AND expires_at > ?
+                    """,
+                    (utc_now(), user_id, invitation["id"], utc_now()),
+                )
+                if redemption.rowcount != 1:
+                    connection.rollback()
+                    raise HTTPException(
+                        400,
+                        "Cette invitation est invalide, expirée ou déjà utilisée.",
+                    )
             create_session(connection, user_id, response)
             connection.commit()
         except sqlite3.IntegrityError as error:
             connection.rollback()
             raise HTTPException(409, "Cette adresse e-mail est déjà utilisée.") from error
-        return {"user": {"id": user_id, "name": payload.name.strip(), "email": email, "role": role}}
+        return {
+            "user": {
+                "id": user_id,
+                "name": name,
+                "email": email,
+                "role": role,
+                "active": True,
+            }
+        }
 
     @app.post("/api/auth/login")
     def login(
@@ -727,6 +788,8 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
         ).fetchone()
         if row is None or not verify_password(payload.password, row["password_hash"]):
             raise HTTPException(401, "Adresse e-mail ou mot de passe incorrect.")
+        if not row["active"]:
+            raise HTTPException(403, "Ce compte a été désactivé. Contactez l’administration du lieu.")
         create_session(connection, row["id"], response)
         connection.commit()
         return {"user": safe_user(row)}
@@ -744,6 +807,131 @@ def create_app(database_path: Path = DEFAULT_DB_PATH) -> FastAPI:
         response.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="lax")
         response.status_code = 204
         return response
+
+    @app.post("/api/invitations", status_code=201)
+    def create_invitation(
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> dict[str, str]:
+        token = secrets.token_urlsafe(32)
+        invitation = {
+            "id": new_id(),
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=7)).isoformat(
+                timespec="seconds"
+            ),
+        }
+        connection.execute(
+            """
+            INSERT INTO invitations (id, token_hash, created_by, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                invitation["id"],
+                session_hash(token),
+                user["id"],
+                utc_now(),
+                invitation["expires_at"],
+            ),
+        )
+        connection.commit()
+        return {**invitation, "token": token}
+
+    @app.get("/api/invitations")
+    def list_invitations(
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> list[dict[str, str | None]]:
+        del user
+        rows = connection.execute(
+            """
+            SELECT id, created_at, expires_at, redeemed_at, revoked_at
+            FROM invitations
+            ORDER BY created_at DESC
+            LIMIT 50
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.delete("/api/invitations/{invitation_id}", status_code=204)
+    def revoke_invitation(
+        invitation_id: str,
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> Response:
+        del user
+        invitation = connection.execute(
+            "SELECT redeemed_at, revoked_at FROM invitations WHERE id = ?",
+            (invitation_id,),
+        ).fetchone()
+        if invitation is None:
+            raise HTTPException(404, "Invitation introuvable.")
+        if invitation["redeemed_at"] is not None:
+            raise HTTPException(409, "Cette invitation a déjà été utilisée.")
+        if invitation["revoked_at"] is None:
+            connection.execute(
+                "UPDATE invitations SET revoked_at = ? WHERE id = ?",
+                (utc_now(), invitation_id),
+            )
+            connection.commit()
+        return Response(status_code=204)
+
+    @app.get("/api/members")
+    def list_members(
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> list[dict[str, object]]:
+        del user
+        rows = connection.execute(
+            """
+            SELECT id, name, email, role, active, created_at
+            FROM users
+            ORDER BY CASE role WHEN 'admin' THEN 0 ELSE 1 END, name COLLATE NOCASE
+            """
+        ).fetchall()
+        return [
+            {
+                "id": row["id"],
+                "name": row["name"],
+                "email": row["email"],
+                "role": row["role"],
+                "active": bool(row["active"]),
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    @app.patch("/api/members/{member_id}")
+    def update_member_status(
+        member_id: str,
+        payload: MemberStatusInput,
+        user: sqlite3.Row = Depends(admin_user),
+        connection: sqlite3.Connection = Depends(get_connection),
+    ) -> dict[str, object]:
+        member = connection.execute(
+            "SELECT * FROM users WHERE id = ?",
+            (member_id,),
+        ).fetchone()
+        if member is None:
+            raise HTTPException(404, "Membre introuvable.")
+        if member["role"] != "member":
+            raise HTTPException(409, "Un compte administrateur ne peut pas être désactivé ici.")
+        if member_id == user["id"]:
+            raise HTTPException(409, "Vous ne pouvez pas désactiver votre propre compte.")
+        connection.execute(
+            "UPDATE users SET active = ? WHERE id = ?",
+            (int(payload.active), member_id),
+        )
+        if not payload.active:
+            connection.execute("DELETE FROM sessions WHERE user_id = ?", (member_id,))
+        connection.commit()
+        return {
+            "id": member["id"],
+            "name": member["name"],
+            "email": member["email"],
+            "role": member["role"],
+            "active": payload.active,
+            "created_at": member["created_at"],
+        }
 
     @app.get("/api/spaces")
     def list_spaces(connection: sqlite3.Connection = Depends(get_connection)) -> list[dict[str, str]]:

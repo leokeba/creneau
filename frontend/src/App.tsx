@@ -8,23 +8,26 @@ import {
   ChevronRight,
   CircleHelp,
   Clock3,
+  Copy,
   DoorOpen,
   LogOut,
   Menu,
   Plus,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   TriangleAlert,
   UserRound,
+  UserPlus,
   UsersRound,
   X,
   XCircle,
 } from 'lucide-react'
 import { ApiError, api } from './api'
 import { addDays, dateKey, dateTimeToIso, defaultTimes, formatDate, localDateTimeValue, startOfMonthGrid, startOfWeek, timeRange } from './date'
-import type { CalendarView, Page, RecurrenceFrequency, Reservation, Space, User } from './types'
+import type { CalendarView, Invitation, Member, Page, RecurrenceFrequency, Reservation, Space, User } from './types'
 import './App.css'
 
 const weekDays = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
@@ -148,6 +151,7 @@ function periodMove(anchor: Date, view: CalendarView, direction: number) {
 }
 
 function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void }) {
+  const inviteToken = new URLSearchParams(window.location.search).get('invite') ?? ''
   const [mode, setMode] = useState<'login' | 'register'>('register')
   const [hasUsers, setHasUsers] = useState(false)
   const [name, setName] = useState('')
@@ -159,9 +163,9 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
   useEffect(() => {
     api.session().then((session) => {
       setHasUsers(session.has_users)
-      setMode(session.has_users ? 'login' : 'register')
+      setMode(inviteToken || !session.has_users ? 'register' : 'login')
     }).catch((sessionError: unknown) => setError(messageFrom(sessionError)))
-  }, [])
+  }, [inviteToken])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -169,8 +173,9 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
     setLoading(true)
     try {
       const result = mode === 'register'
-        ? await api.register({ name, email, password })
+        ? await api.register({ name, email, password, ...(inviteToken ? { invite_token: inviteToken } : {}) })
         : await api.login({ email, password })
+      if (inviteToken) window.history.replaceState(null, '', window.location.pathname)
       onAuthenticated(result.user)
     } catch (submitError) {
       setError(messageFrom(submitError))
@@ -184,10 +189,12 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
       <div className="auth-brand"><span className="brand-mark"><CalendarDays size={20} /></span> créneau</div>
       <section className="auth-card">
         <div className="eyebrow"><Sparkles size={14} /> LE LIEU, EN COMMUN</div>
-        <h1>{mode === 'register' ? 'Bienvenue au lieu.' : 'Heureux de vous revoir.'}</h1>
+        <h1>{mode === 'register' ? inviteToken ? 'Vous êtes invité au lieu.' : 'Bienvenue au lieu.' : 'Heureux de vous revoir.'}</h1>
         <p className="auth-intro">
           {mode === 'register'
-            ? 'L’agenda partagé pour faire vivre les espaces ensemble.'
+            ? inviteToken
+              ? 'Créez votre compte pour rejoindre l’agenda partagé.'
+              : 'L’agenda partagé pour faire vivre les espaces ensemble.'
             : 'Connectez-vous pour retrouver l’agenda partagé.'}
         </p>
         <form className="form-stack" onSubmit={submit}>
@@ -212,13 +219,15 @@ function AuthScreen({ onAuthenticated }: { onAuthenticated: (user: User) => void
             <ArrowRight size={16} />
           </button>
         </form>
-        <p className="auth-switch">
-          {mode === 'register' ? 'Vous avez déjà un compte ?' : 'Vous découvrez le lieu ?'}
-          <button type="button" onClick={() => { setError(''); setMode(mode === 'register' ? 'login' : 'register') }}>
-            {mode === 'register' ? 'Se connecter' : 'Créer un compte'}
-          </button>
-        </p>
-        {mode === 'register' && !hasUsers && (
+        {(!hasUsers || inviteToken) && (
+          <p className="auth-switch">
+            {mode === 'register' ? 'Vous avez déjà un compte ?' : 'Vous découvrez le lieu ?'}
+            <button type="button" onClick={() => { setError(''); setMode(mode === 'register' ? 'login' : 'register') }}>
+              {mode === 'register' ? 'Se connecter' : 'Créer un compte'}
+            </button>
+          </p>
+        )}
+        {mode === 'register' && !hasUsers && !inviteToken && (
           <div className="first-account-note"><ShieldCheck size={15} /> Le premier compte créé devient administrateur.</div>
         )}
       </section>
@@ -674,6 +683,168 @@ function SpaceManager({
   )
 }
 
+function MemberManager() {
+  const [members, setMembers] = useState<Member[]>([])
+  const [invitations, setInvitations] = useState<Invitation[]>([])
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+
+  const loadManagementData = useCallback(async () => {
+    const [nextMembers, nextInvitations] = await Promise.all([
+      api.members(),
+      api.invitations(),
+    ])
+    setMembers(nextMembers)
+    setInvitations(nextInvitations)
+  }, [])
+
+  useEffect(() => {
+    void Promise.resolve()
+      .then(loadManagementData)
+      .catch((loadError: unknown) => setError(messageFrom(loadError)))
+      .finally(() => setLoading(false))
+  }, [loadManagementData])
+
+  async function createInvite() {
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      const created = await api.createInvitation()
+      const url = new URL(window.location.href)
+      url.searchParams.set('invite', created.token)
+      setInviteUrl(url.toString())
+      await loadManagementData()
+      setNotice('Invitation créée. Copiez le lien avant de quitter cette page.')
+    } catch (createError) {
+      setError(messageFrom(createError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyInvite() {
+    if (!inviteUrl) return
+    setError('')
+    try {
+      await navigator.clipboard.writeText(inviteUrl)
+      setNotice('Lien copié dans le presse-papiers.')
+    } catch (copyError) {
+      setError(`Copie automatique impossible : ${messageFrom(copyError)} Sélectionnez le lien pour le copier manuellement.`)
+    }
+  }
+
+  async function revokeInvite(invitation: Invitation) {
+    if (!window.confirm('Révoquer cette invitation ?')) return
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      await api.revokeInvitation(invitation.id)
+      await loadManagementData()
+      setNotice('Invitation révoquée.')
+    } catch (revokeError) {
+      setError(messageFrom(revokeError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function setMemberActive(member: Member, active: boolean) {
+    const action = active ? 'réactiver' : 'désactiver'
+    if (!window.confirm(`Voulez-vous ${action} le compte de ${member.name} ?`)) return
+    setError('')
+    setNotice('')
+    setBusy(true)
+    try {
+      await api.updateMember(member.id, active)
+      await loadManagementData()
+      setNotice(active
+        ? 'Compte réactivé. Le membre devra se reconnecter.'
+        : 'Compte désactivé. Les réservations sont conservées.')
+    } catch (updateError) {
+      setError(messageFrom(updateError))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inviteStatus = (invitation: Invitation) => {
+    if (invitation.redeemed_at) return 'Utilisée'
+    if (invitation.revoked_at) return 'Révoquée'
+    if (new Date(invitation.expires_at) <= new Date()) return 'Expirée'
+    return 'En attente'
+  }
+
+  return (
+    <div className="member-settings">
+      <section className="member-section">
+        <div className="settings-intro">
+          <div className="settings-icon"><UsersRound size={19} /></div>
+          <div><h3>Les membres</h3><p>Gérez l’accès au lieu sans supprimer l’historique des réservations.</p></div>
+        </div>
+        {loading
+          ? <div className="calendar-loading">Chargement des membres…</div>
+          : <div className="member-list">
+              {members.map((member) => (
+                <div className={`member-row ${member.active ? '' : 'member-inactive'}`} key={member.id}>
+                  <span className="member-avatar">{member.name.trim().slice(0, 1).toUpperCase()}</span>
+                  <span className="member-details"><strong>{member.name}</strong><small>{member.email}</small></span>
+                  <span className={`member-role ${member.role}`}>{member.role === 'admin' ? 'Administrateur' : 'Membre'}</span>
+                  <span className={`member-state ${member.active ? 'active' : 'inactive'}`}>{member.active ? 'Actif' : 'Désactivé'}</span>
+                  {member.role === 'member' && (
+                    <button
+                      className={`button ${member.active ? 'button-outline-danger' : 'button-quiet'}`}
+                      disabled={busy}
+                      onClick={() => void setMemberActive(member, !member.active)}
+                      type="button"
+                    >
+                      {member.active ? 'Désactiver' : <><RotateCcw size={14} /> Réactiver</>}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>}
+      </section>
+
+      <section className="member-section">
+        <div className="settings-intro">
+          <div className="settings-icon"><UserPlus size={19} /></div>
+          <div><h3>Inviter un membre</h3><p>Les liens sont à usage unique et expirent après 7 jours.</p></div>
+        </div>
+        <button className="button button-primary" disabled={busy} onClick={() => void createInvite()} type="button">
+          <Plus size={15} /> Créer une invitation
+        </button>
+        {inviteUrl && (
+          <div className="invite-link-box">
+            <label htmlFor="invite-link">Lien d’invitation · affiché uniquement ici</label>
+            <div><input id="invite-link" readOnly value={inviteUrl} /><button className="button button-quiet" onClick={() => void copyInvite()} type="button"><Copy size={14} /> Copier</button></div>
+          </div>
+        )}
+        {invitations.length > 0 && (
+          <div className="invitation-list">
+            {invitations.map((invitation) => {
+              const status = inviteStatus(invitation)
+              const canRevoke = status === 'En attente'
+              return (
+                <div className="invitation-row" key={invitation.id}>
+                  <span><strong>{status}</strong><small>Expire le {formatDate(new Date(invitation.expires_at), { day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
+                  {canRevoke && <button className="icon-button icon-danger" disabled={busy} onClick={() => void revokeInvite(invitation)} aria-label="Révoquer l’invitation" type="button"><XCircle size={16} /></button>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+      {notice && <p className="member-notice" role="status">{notice}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
 function BookingModal({
   mode,
   spaces,
@@ -1084,7 +1255,7 @@ function App() {
     { id: 'agenda', label: 'Agenda partagé', icon: CalendarDays },
     { id: 'mine', label: 'Mes demandes', icon: UserRound },
     { id: 'requests', label: 'À valider', icon: Check, adminOnly: true },
-    { id: 'admin', label: 'Les espaces', icon: Settings2, adminOnly: true },
+    { id: 'admin', label: 'Administration', icon: Settings2, adminOnly: true },
   ]
   const visibleNavItems = navItems.filter((item) => !item.adminOnly || user.role === 'admin')
   const pendingCount = requests.length
@@ -1186,8 +1357,11 @@ function App() {
 
           {page === 'admin' && user.role === 'admin' && (
             <>
-              <section className="page-heading"><div><span className="eyebrow">CONFIGURATION DU LIEU</span><h1>Les espaces</h1><p>Chaque espace possède sa couleur dans l’agenda partagé.</p></div></section>
-              <section className="settings-panel"><SpaceManager onChanged={() => void loadData()} spaces={spaces} /></section>
+              <section className="page-heading"><div><span className="eyebrow">CONFIGURATION DU LIEU</span><h1>Administration</h1><p>Gérez les espaces et les accès à l’agenda partagé.</p></div></section>
+              <div className="settings-stack">
+                <section className="settings-panel"><MemberManager /></section>
+                <section className="settings-panel"><SpaceManager onChanged={() => void loadData()} spaces={spaces} /></section>
+              </div>
             </>
           )}
         </div>

@@ -3,6 +3,19 @@ export type User = {
   name: string
   email: string
   role: 'admin' | 'member'
+  active: boolean
+}
+
+export type Member = User & {
+  created_at: string
+}
+
+export type Invitation = {
+  id: string
+  created_at: string
+  expires_at: string
+  redeemed_at: string | null
+  revoked_at: string | null
 }
 
 export type Space = {
