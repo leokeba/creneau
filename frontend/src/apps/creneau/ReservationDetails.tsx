@@ -5,6 +5,7 @@ import { CloseButton, Modal } from '../../core/ui'
 import { formatDate, timeRange } from './date'
 import { StatusTag } from './StatusTag'
 import type { Reservation, Scope } from './types'
+import './ReservationDetails.css'
 
 export type DetailActions = {
   onEdit: () => void

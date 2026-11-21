@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { ArrowRight, CalendarDays, ShieldCheck, Sparkles } from 'lucide-react'
 import { accountsApi, type User } from './accounts'
 import { messageFrom } from './api'
+import './AuthScreen.css'
 
 type Mode = 'login' | 'register'
 

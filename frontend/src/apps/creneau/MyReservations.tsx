@@ -3,6 +3,7 @@ import { EmptyState } from '../../core/ui'
 import { formatDate, timeRange } from './date'
 import { StatusTag } from './StatusTag'
 import type { Reservation } from './types'
+import './MyReservations.css'
 
 export function MyReservations({
   reservations,

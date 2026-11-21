@@ -6,6 +6,7 @@ import type { BookingSlot } from './calendar/model'
 import { dateTimeToIso, defaultTimes, localDateTimeValue } from './date'
 import { RecurrenceFields, type RecurrenceDraft } from './RecurrenceFields'
 import type { Recurrence, RecurrenceChange, Reservation, ReservationCreate, ReservationEdit, Scope, Space } from './types'
+import './BookingModal.css'
 
 const SCOPE_LABELS: Record<Scope, string> = {
   one: 'Cette occurrence uniquement',

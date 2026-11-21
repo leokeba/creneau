@@ -1,0 +1,76 @@
+/* Booking dialog: create and edit forms, recurrence editor. */
+
+.form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px 10px 10px;
+  border: 1px solid #e9e9e2;
+  border-radius: 7px;
+}
+
+.weekday-picker legend {
+  padding: 0 5px;
+  color: #6b756c;
+  font-size: 9px;
+}
+
+.weekday-picker label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  color: #667066;
+  background: #f5f6f2;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.weekday-picker input {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  accent-color: #708c75;
+}
+
+.recurrence-editor {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #e8ebe4;
+  border-radius: 8px;
+  background: #fbfcfa;
+}
+
+.recurrence-editor-heading {
+  display: grid;
+  gap: 3px;
+  color: #4e5d50;
+  font-size: 10px;
+}
+
+.recurrence-editor-heading span {
+  color: #858c82;
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.recurrence-editor > label,
+.recurrence-editor .form-row label {
+  display: grid;
+  gap: 6px;
+  color: #626c63;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.recurrence-editor > .button {
+  justify-self: start;
+}

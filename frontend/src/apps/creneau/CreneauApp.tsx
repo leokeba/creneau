@@ -15,6 +15,7 @@ import { ReservationDetails } from './ReservationDetails'
 import { SpaceManager } from './SpaceManager'
 import type { Page, Reservation, ReservationResult, Scope } from './types'
 import { useCreneauData } from './useCreneauData'
+import './creneau.css'
 
 type Booking = { reservation?: Reservation; slot?: BookingSlot }
 

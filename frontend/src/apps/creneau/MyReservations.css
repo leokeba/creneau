@@ -1,0 +1,74 @@
+/* The member's own requests list. */
+
+.mine-list {
+  display: grid;
+}
+
+.mine-row {
+  display: flex;
+  min-height: 65px;
+  align-items: center;
+  gap: 13px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-bottom-color: #edede7;
+  color: #6c736b;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mine-row:last-child {
+  border-bottom-color: transparent;
+}
+
+.mine-date {
+  display: grid;
+  width: 37px;
+  flex: 0 0 auto;
+  justify-items: center;
+  gap: 1px;
+  color: #8c9288;
+  font-size: 9px;
+  text-transform: capitalize;
+}
+
+.mine-date strong {
+  color: #536052;
+  font-size: 15px;
+}
+
+.mine-info {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mine-info strong {
+  overflow: hidden;
+  color: #475148;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mine-info > span {
+  color: #8a8e87;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .mine-row {
+    gap: 8px;
+    padding: 8px 3px;
+  }
+
+  .mine-info strong {
+    font-size: 10px;
+  }
+
+  .mine-info > span {
+    font-size: 8px;
+  }
+}

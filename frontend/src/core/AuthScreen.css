@@ -1,0 +1,124 @@
+/* Sign-in and sign-up screen. */
+
+.field-hint {
+  color: #9a9e96;
+  font-size: 9px;
+  font-weight: 400;
+}
+
+.auth-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 28px 20px;
+  background:
+    radial-gradient(ellipse at 18% 13%, rgba(216, 129, 83, .11), transparent 32%),
+    radial-gradient(ellipse at 85% 86%, rgba(104, 139, 113, .1), transparent 30%),
+    #f7f6f2;
+}
+
+.auth-brand {
+  position: absolute;
+  top: 30px;
+  left: max(30px, calc((100vw - 1060px) / 2));
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #34443b;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -.5px;
+}
+
+.auth-card {
+  width: min(100%, 400px);
+  padding: 35px 34px 26px;
+  border: 1px solid #e9e7df;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 14px 48px rgba(61, 69, 58, .08);
+}
+
+.auth-card h1 {
+  margin: 12px 0 7px;
+  color: #314037;
+  font-size: 27px;
+  font-weight: 650;
+  letter-spacing: -1px;
+}
+
+.auth-intro {
+  margin-bottom: 24px;
+  color: #81877e;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.auth-card .form-stack {
+  gap: 14px;
+}
+
+.auth-card .form-stack > label {
+  font-size: 10px;
+}
+
+.button-wide {
+  width: 100%;
+  min-height: 39px;
+  margin-top: 3px;
+}
+
+.auth-switch {
+  margin-top: 18px;
+  color: #8b9088;
+  font-size: 10px;
+  text-align: center;
+}
+
+.auth-switch button {
+  margin-left: 4px;
+  padding: 2px 0;
+  border: 0;
+  color: #a46343;
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.first-account-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 19px;
+  padding-top: 14px;
+  border-top: 1px solid #eeede7;
+  color: #92978d;
+  font-size: 9px;
+}
+
+.first-account-note svg {
+  color: #829480;
+}
+
+.auth-footer {
+  position: absolute;
+  bottom: 20px;
+  color: #9b9f96;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .auth-brand {
+    top: 19px;
+    left: 20px;
+  }
+
+  .auth-card {
+    padding: 28px 23px 22px;
+  }
+
+  .auth-footer {
+    bottom: 10px;
+  }
+}

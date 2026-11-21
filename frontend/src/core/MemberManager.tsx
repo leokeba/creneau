@@ -4,6 +4,7 @@ import { accountsApi, initial, roleLabel, type Invitation, type Member } from '.
 import { messageFrom } from './api'
 import { formatDate } from './format'
 import { Loading } from './ui'
+import './MemberManager.css'
 
 function invitationStatus(invitation: Invitation) {
   if (invitation.redeemed_at) return 'Utilisée'

@@ -1,4 +1,5 @@
 import type { Status } from './types'
+import './creneau.css'
 
 const LABELS: Record<Status, string> = {
   pending: 'En attente',

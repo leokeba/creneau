@@ -1,0 +1,147 @@
+/* Pending requests board. */
+
+.request-list {
+  display: grid;
+  gap: 11px;
+}
+
+.request-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 15px;
+  border: 1px solid #edede7;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.request-card-main {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.request-card-date {
+  display: grid;
+  width: 43px;
+  height: 47px;
+  flex: 0 0 auto;
+  align-content: center;
+  justify-items: center;
+  gap: 1px;
+  border: 1px solid #f0e2d9;
+  border-radius: 8px;
+  color: #a56545;
+  background: #fcf4ef;
+  text-transform: capitalize;
+}
+
+.request-card-date strong {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.request-card-date span {
+  font-size: 9px;
+}
+
+.request-card-content {
+  min-width: 0;
+}
+
+.request-card-title-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.request-card-title-line h3 {
+  margin: 0;
+  color: #39473d;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.request-card-content > p {
+  margin-top: 5px;
+  color: #777e75;
+  font-size: 10px;
+}
+
+.request-card-content > p > span {
+  padding: 0 3px;
+  color: #bec1ba;
+}
+
+.request-card-content .request-organizer {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #959990;
+  font-size: 9px;
+}
+
+.request-card-content .request-description {
+  max-width: 650px;
+  color: #717a70;
+  line-height: 1.5;
+}
+
+.request-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.conflict-alert {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  color: #9a6840;
+  background: #fbf3e7;
+  font-size: 9px;
+}
+
+@media (max-width: 1050px) {
+  .request-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .request-actions {
+    align-self: flex-end;
+  }
+}
+
+@media (max-width: 760px) {
+  .request-card {
+    gap: 12px;
+    padding: 11px;
+  }
+
+  .request-card-main {
+    gap: 9px;
+  }
+
+  .request-card-title-line {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .request-actions {
+    width: 100%;
+    align-self: stretch;
+  }
+
+  .request-actions .button {
+    flex: 1;
+    padding: 0 7px;
+    font-size: 9px;
+  }
+}

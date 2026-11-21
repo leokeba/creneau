@@ -6,6 +6,7 @@ import { messageFrom } from './api'
 import { formatDate } from './format'
 import { useSession } from './session'
 import { useToday } from './useToday'
+import './AppShell.css'
 
 export type NavItem<Id extends string> = {
   id: Id

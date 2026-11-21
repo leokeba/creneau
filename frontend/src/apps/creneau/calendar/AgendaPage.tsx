@@ -5,6 +5,7 @@ import { AgendaList } from './AgendaList'
 import { MonthCalendar } from './MonthCalendar'
 import { movePeriod, periodLabel, type BookingSlot } from './model'
 import { TimeGridCalendar } from './TimeGridCalendar'
+import './calendar.css'
 
 const VIEW_LABELS: Record<CalendarView, string> = { day: 'Jour', week: 'Semaine', month: 'Mois', list: 'Liste' }
 

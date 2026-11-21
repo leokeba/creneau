@@ -3,6 +3,7 @@ import { Check, DoorOpen, Plus, Settings2, X, XCircle } from 'lucide-react'
 import { messageFrom } from '../../core/api'
 import { creneauApi } from './api'
 import type { Space, SpaceInput } from './types'
+import './SpaceManager.css'
 
 const EMPTY_SPACE: SpaceInput = { name: '', description: '', color: '#d68155' }
 

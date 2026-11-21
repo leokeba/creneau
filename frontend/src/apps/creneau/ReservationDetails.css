@@ -1,0 +1,78 @@
+/* Reservation details dialog. */
+
+.detail-modal {
+  width: min(100%, 440px);
+  padding-top: 25px;
+}
+
+.detail-colorbar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+}
+
+.detail-modal .modal-top {
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.detail-meta {
+  display: grid;
+  gap: 11px;
+  padding: 14px 0;
+  border-top: 1px solid #efeee9;
+  border-bottom: 1px solid #efeee9;
+}
+
+.detail-meta > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #81877f;
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.detail-meta svg {
+  color: #a47a5f;
+}
+
+.detail-description {
+  margin: 14px 0;
+  color: #737b72;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.series-note {
+  margin: 12px 0;
+  color: #8d775f;
+}
+
+.detail-reason,
+.scope-label {
+  margin-top: 13px;
+}
+
+.detail-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid #efeee9;
+}
+
+.rejection-note {
+  margin: 13px 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  color: #9b675f;
+  background: #fbf1ee;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .detail-modal {
+    padding-top: 24px;
+  }
+}

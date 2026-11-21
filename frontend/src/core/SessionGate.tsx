@@ -4,6 +4,7 @@ import { accountsApi, type User } from './accounts'
 import { messageFrom } from './api'
 import { AuthScreen } from './AuthScreen'
 import { SessionContext, type Session } from './session'
+import './AppShell.css'
 
 /** Resolves the session once, then shows the sign-in screen or the app. */
 export function SessionGate({ children }: { children: ReactNode }) {

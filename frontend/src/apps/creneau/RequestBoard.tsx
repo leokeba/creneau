@@ -4,6 +4,7 @@ import { overlaps } from './calendar/model'
 import { formatDate, timeRange } from './date'
 import { StatusTag } from './StatusTag'
 import type { Reservation } from './types'
+import './RequestBoard.css'
 
 export function RequestBoard({
   requests,

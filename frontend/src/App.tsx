@@ -1,6 +1,7 @@
+// Shared primitives first, so each component's own stylesheet can refine them.
+import './core/ui.css'
 import { CreneauApp } from './apps/creneau/CreneauApp'
 import { SessionGate } from './core/SessionGate'
-import './App.css'
 
 /**
  * The shared session wraps the installed app. A sibling app would sit next to

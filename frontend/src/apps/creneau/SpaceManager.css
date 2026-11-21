@@ -1,0 +1,103 @@
+/* Space administration. */
+
+.space-list {
+  border-top: 1px solid #edede7;
+}
+
+.space-setting-row {
+  display: flex;
+  min-height: 49px;
+  align-items: center;
+  gap: 11px;
+  border-bottom: 1px solid #f0efea;
+}
+
+.space-setting-name {
+  min-width: 130px;
+  color: #4c574f;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.space-setting-description {
+  flex: 1;
+  color: #8c9189;
+  font-size: 10px;
+}
+
+.space-edit-form {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+}
+
+.space-edit-form input:not([type="color"]) {
+  min-width: 120px;
+  flex: 1;
+}
+
+.space-edit-form input[type="color"],
+.add-space-fields input[type="color"] {
+  width: 33px;
+  height: 29px;
+  padding: 2px;
+}
+
+.add-space-form {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px dashed #dedfd7;
+  border-radius: 8px;
+  background: #fbfbf9;
+}
+
+.add-space-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: #667166;
+  font-size: 10px;
+}
+
+.add-space-fields {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(160px, 1.5fr) 45px auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.add-space-fields label {
+  display: grid;
+  gap: 4px;
+  color: #787f76;
+  font-size: 9px;
+}
+
+@media (max-width: 760px) {
+  .space-setting-row {
+    gap: 7px;
+  }
+
+  .space-setting-name {
+    min-width: 80px;
+    font-size: 10px;
+  }
+
+  .space-setting-description {
+    display: none;
+  }
+
+  .add-space-fields {
+    grid-template-columns: 1fr 1fr 42px;
+  }
+
+  .add-space-fields label:nth-child(2) {
+    grid-column: span 2;
+  }
+
+  .add-space-fields .button {
+    grid-column: 1 / -1;
+  }
+}
