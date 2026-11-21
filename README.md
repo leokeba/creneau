@@ -2,6 +2,8 @@
 
 Créneau is a lightweight shared-space booking app. The interface is in French; the source code and project documentation are in English.
 
+The server is split into a shared `core` (accounts, sessions, invitations, mail, migrations) and app modules, of which Créneau is the first. See [docs/architecture.md](docs/architecture.md) for the layout and for how sibling apps plug in.
+
 ## Features
 
 - Shared day, week, month, and agenda views, with space filters.
@@ -16,7 +18,8 @@ Créneau is a lightweight shared-space booking app. The interface is in French; 
 - Recurrence pattern editing for the remaining occurrences or the whole series.
 - Individual recurrence occurrences with one, following, or whole-series move scopes.
 - Exception tracking so manually moved or cancelled occurrences are preserved by later series changes.
-- SQLite persistence and responsive mobile agenda.
+- Recurring bookings keep their local time across daylight-saving changes; emails show local times.
+- SQLite persistence with versioned per-module migrations, and a responsive mobile agenda.
 
 ## Run locally
 
@@ -26,7 +29,7 @@ Start the API:
 
 ```sh
 uv sync
-uv run uvicorn main:app --reload
+uv run uvicorn server.main:app --reload
 ```
 
 In another terminal, start the frontend:
@@ -37,9 +40,11 @@ npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite. The development server proxies `/api` requests to the FastAPI server. The first account created becomes the administrator. After that, an administrator creates and shares invitation links from the Administration page.
+Open the local URL printed by Vite. The development server proxies `/api` requests to the FastAPI server at `http://127.0.0.1:8000`; set `CRENEAU_API_URL` to proxy elsewhere. The first account created becomes the administrator. After that, an administrator creates and shares invitation links from the Administration page.
 
-The database is stored at `data/creneau.sqlite3` by default. Set `CRENEAU_DB_PATH` to change it. For HTTPS deployments, set `CRENEAU_COOKIE_SECURE=true` so session cookies are marked secure.
+The database is stored at `data/creneau.sqlite3` by default. Set `CRENEAU_DB_PATH` to change it. Pending schema migrations run at startup; existing databases are adopted in place. For HTTPS deployments, set `CRENEAU_COOKIE_SECURE=true` so session cookies are marked secure.
+
+Set `CRENEAU_TIMEZONE` to the place's IANA time zone (default `Europe/Paris`). Invalid settings stop the server at startup rather than failing later.
 
 ## Google Workspace email
 
@@ -61,7 +66,7 @@ For SMTP AUTH, also set `CRENEAU_SMTP_USERNAME` and `CRENEAU_SMTP_PASSWORD` toge
 `GET /api/health` is a liveness check; `GET /api/ready` verifies the database is available. Create a consistent online backup with:
 
 ```sh
-uv run python backup.py
+uv run python -m server.backup
 ```
 
 By default, backups are written to the ignored `backups/` directory. Use `--output path/to/backup.sqlite3` to choose another path; existing files are never overwritten. To restore, stop the app, preserve a copy of the current database, then replace the configured database file with a verified backup before restarting.
@@ -72,7 +77,9 @@ Authentication allows five failed login attempts per IP/email pair, or five fail
 
 ```sh
 uv run pytest
+uv run ruff check server tests
+uv run ruff format --check server tests
 cd frontend
-npm run build
 npm run lint
+npm run build
 ```

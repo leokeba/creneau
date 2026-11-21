@@ -1,16 +1,34 @@
 [project]
 name = "creneau"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.2.0"
+description = "Shared-space booking for a community place, built on a core meant to host sibling apps."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.163.1",
     "uvicorn[standard]>=0.54.0",
+    # IANA time zones on hosts without a system database (slim containers, Windows).
+    "tzdata>=2025.2",
 ]
 
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
     "pytest>=9.2.0",
+    "ruff>=0.14.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # French typography (’ « » –) is intentional.
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
