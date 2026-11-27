@@ -194,4 +194,10 @@ def cancel(
     warnings = notifications.notify_decision(
         db, mailer, settings.timezone, user, "cancel", outcome.reservations
     )
+    freed = [item for item in outcome.reservations if item.id in outcome.previously_approved]
+    warnings += [
+        warning
+        for warning in notifications.notify_own_cancellation(db, mailer, settings.timezone, user, freed)
+        if warning not in warnings
+    ]
     return _result(outcome, warnings)

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CalendarDays, Check, Clock3, DoorOpen, UserRound, X } from 'lucide-react'
 import { useSession } from '../../core/session'
+import { useToday } from '../../core/useToday'
 import { CloseButton, Modal } from '../../core/ui'
 import { formatDate, timeRange } from './date'
 import { StatusTag } from './StatusTag'
@@ -26,13 +27,18 @@ export function ReservationDetails({
   actions: DetailActions
 }) {
   const { user, isAdmin } = useSession()
+  const now = useToday()
   const [scope, setScope] = useState<Scope>('one')
   const [reason, setReason] = useState('')
   const pending = reservation.status === 'pending'
-  const ownPending = pending && reservation.user_id === user.id
+  const own = reservation.user_id === user.id
+  const ownPending = pending && own
   const active = reservation.status !== 'cancelled'
   // Members change their own pending requests; admins any active booking.
   const canEdit = isAdmin ? active && reservation.status !== 'rejected' : ownPending
+  // Members withdraw their requests, and cancel their approved bookings until they start.
+  const upcoming = new Date(reservation.starts_at) > now
+  const memberCanCancel = !isAdmin && own && (pending || (reservation.status === 'approved' && upcoming))
 
   return (
     <Modal className="detail-modal" labelledBy="detail-title" onClose={onClose}>
@@ -55,8 +61,8 @@ export function ReservationDetails({
           <input maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder="Précisez votre décision…" value={reason} />
         </label>
       )}
-      {reservation.series_id && isAdmin && (
-        <label className="scope-label">Pour les actions sur cette demande
+      {reservation.series_id && (isAdmin || memberCanCancel) && (
+        <label className="scope-label">{isAdmin ? 'Pour les actions sur cette demande' : 'Pour l’annulation'}
           <select onChange={(event) => setScope(event.target.value as Scope)} value={scope}>
             <option value="one">Cette occurrence uniquement</option>
             <option value="following">Cette occurrence et les suivantes</option>
@@ -72,7 +78,11 @@ export function ReservationDetails({
             <button className="button button-primary" disabled={busy} onClick={() => actions.onApprove(scope)} type="button"><Check size={15} /> Accepter</button>
           </>
         )}
-        {!isAdmin && ownPending && <button className="button button-outline-danger" disabled={busy} onClick={() => actions.onCancel('one')} type="button">Annuler la demande</button>}
+        {memberCanCancel && (
+          <button className="button button-outline-danger" disabled={busy} onClick={() => actions.onCancel(scope)} type="button">
+            {pending ? 'Annuler la demande' : 'Annuler la réservation'}
+          </button>
+        )}
         {isAdmin && active && <button className="button button-outline-danger" disabled={busy} onClick={() => actions.onCancel(scope)} type="button"><X size={15} /> Annuler</button>}
       </div>
     </Modal>

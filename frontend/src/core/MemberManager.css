@@ -95,6 +95,18 @@
   background: #fbefeb;
 }
 
+.member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.member-self {
+  color: #9a9e96;
+  font-size: 9px;
+}
+
 .member-row .button {
   min-height: 28px;
   padding: 0 8px;
@@ -169,9 +181,9 @@
     grid-row: 2;
   }
 
-  .member-row .button {
-    grid-column: 3;
-    grid-row: 1;
+  .member-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
   }
 
   .invite-link-box > div {

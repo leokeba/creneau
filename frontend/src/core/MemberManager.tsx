@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Copy, Plus, RotateCcw, UserPlus, UsersRound, XCircle } from 'lucide-react'
-import { accountsApi, initial, roleLabel, type Invitation, type Member } from './accounts'
+import { ArrowRight, Copy, KeyRound, Plus, RotateCcw, ShieldMinus, ShieldPlus, UserPlus, UsersRound, XCircle } from 'lucide-react'
+import { accountsApi, initial, roleLabel, tokenLink, type Invitation, type Member } from './accounts'
 import { messageFrom } from './api'
 import { formatDate } from './format'
+import { useSession } from './session'
 import { Loading } from './ui'
 import './MemberManager.css'
 
@@ -15,9 +16,11 @@ function invitationStatus(invitation: Invitation) {
 
 /** Admin view of the place's accounts and invitations (shared by every app). */
 export function MemberManager() {
+  const { user } = useSession()
   const [members, setMembers] = useState<Member[]>([])
   const [invitations, setInvitations] = useState<Invitation[]>([])
   const [created, setCreated] = useState<{ id: string; token: string; url: string } | null>(null)
+  const [resetLink, setResetLink] = useState<{ name: string; url: string; expiresAt: string } | null>(null)
   const [inviteEmail, setInviteEmail] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -55,20 +58,16 @@ export function MemberManager() {
 
   const createInvite = () => run(async () => {
     const invitation = await accountsApi.createInvitation()
-    const url = new URL(window.location.href)
-    url.search = ''
-    url.searchParams.set('invite', invitation.token)
-    setCreated({ id: invitation.id, token: invitation.token, url: url.toString() })
+    setCreated({ id: invitation.id, token: invitation.token, url: tokenLink('invite', invitation.token) })
     setInviteEmail('')
     reload()
     return 'Invitation créée. Copiez le lien ou envoyez-le par e-mail avant de quitter cette page.'
   })
 
-  async function copyInvite() {
-    if (!created) return
+  async function copyLink(url: string) {
     setError('')
     try {
-      await navigator.clipboard.writeText(created.url)
+      await navigator.clipboard.writeText(url)
       setNotice('Lien copié dans le presse-papiers.')
     } catch (copyError) {
       setError(`Copie automatique impossible : ${messageFrom(copyError)} Sélectionnez le lien pour le copier manuellement.`)
@@ -93,9 +92,31 @@ export function MemberManager() {
   function setMemberActive(member: Member, active: boolean) {
     if (!window.confirm(`Voulez-vous ${active ? 'réactiver' : 'désactiver'} le compte de ${member.name} ?`)) return
     void run(async () => {
-      await accountsApi.setMemberActive(member.id, active)
+      await accountsApi.updateMember(member.id, { active })
       reload()
       return active ? 'Compte réactivé. Le membre devra se reconnecter.' : 'Compte désactivé. Les réservations sont conservées.'
+    })
+  }
+
+  function toggleAdmin(member: Member) {
+    const promote = member.role === 'member'
+    const question = promote
+      ? `Nommer ${member.name} administrateur ? Ce compte pourra valider les demandes et gérer les membres.`
+      : `Retirer les droits d’administration de ${member.name} ?`
+    if (!window.confirm(question)) return
+    void run(async () => {
+      await accountsApi.updateMember(member.id, { role: promote ? 'admin' : 'member' })
+      reload()
+      return promote ? `${member.name} est maintenant administrateur.` : `${member.name} est de nouveau membre.`
+    })
+  }
+
+  function createResetLink(member: Member) {
+    if (!window.confirm(`Créer un lien pour que ${member.name} choisisse un nouveau mot de passe ? Un lien créé auparavant ne fonctionnera plus.`)) return
+    void run(async () => {
+      const reset = await accountsApi.createPasswordReset(member.id)
+      setResetLink({ name: member.name, url: tokenLink('reset', reset.token), expiresAt: reset.expires_at })
+      return 'Lien de réinitialisation créé. Transmettez-le au membre avant de quitter cette page.'
     })
   }
 
@@ -114,18 +135,43 @@ export function MemberManager() {
                 <span className="member-details"><strong>{member.name}</strong><small>{member.email}</small></span>
                 <span className={`member-role ${member.role}`}>{roleLabel(member.role)}</span>
                 <span className={`member-state ${member.active ? 'active' : 'inactive'}`}>{member.active ? 'Actif' : 'Désactivé'}</span>
-                {member.role === 'member' && (
-                  <button
-                    className={`button ${member.active ? 'button-outline-danger' : 'button-quiet'}`}
-                    disabled={busy}
-                    onClick={() => setMemberActive(member, !member.active)}
-                    type="button"
-                  >
-                    {member.active ? 'Désactiver' : <><RotateCcw size={14} /> Réactiver</>}
-                  </button>
-                )}
+                <span className="member-actions">
+                  {member.id === user.id ? <span className="member-self">Vous</span> : (
+                    <>
+                      {member.active && (
+                        <>
+                          <button className="button button-quiet" disabled={busy} onClick={() => createResetLink(member)} title="Créer un lien de réinitialisation du mot de passe" type="button">
+                            <KeyRound size={13} /> Mot de passe
+                          </button>
+                          <button className="button button-quiet" disabled={busy} onClick={() => toggleAdmin(member)} type="button">
+                            {member.role === 'member' ? <><ShieldPlus size={13} /> Nommer admin</> : <><ShieldMinus size={13} /> Retirer admin</>}
+                          </button>
+                        </>
+                      )}
+                      {member.role === 'member' && (
+                        <button
+                          className={`button ${member.active ? 'button-outline-danger' : 'button-quiet'}`}
+                          disabled={busy}
+                          onClick={() => setMemberActive(member, !member.active)}
+                          type="button"
+                        >
+                          {member.active ? 'Désactiver' : <><RotateCcw size={14} /> Réactiver</>}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </span>
               </div>
             ))}
+          </div>
+        )}
+        {resetLink && (
+          <div className="invite-link-box">
+            <label htmlFor="reset-link">Lien de réinitialisation pour {resetLink.name} · valable jusqu’au {formatDate(new Date(resetLink.expiresAt), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</label>
+            <div>
+              <input id="reset-link" readOnly value={resetLink.url} />
+              <button className="button button-quiet" onClick={() => void copyLink(resetLink.url)} type="button"><Copy size={14} /> Copier</button>
+            </div>
           </div>
         )}
       </section>
@@ -143,7 +189,7 @@ export function MemberManager() {
             <label htmlFor="invite-link">Lien d’invitation · affiché uniquement ici</label>
             <div>
               <input id="invite-link" readOnly value={created.url} />
-              <button className="button button-quiet" onClick={() => void copyInvite()} type="button"><Copy size={14} /> Copier</button>
+              <button className="button button-quiet" onClick={() => void copyLink(created.url)} type="button"><Copy size={14} /> Copier</button>
             </div>
             <label htmlFor="invite-email">Envoyer aussi à une adresse e-mail</label>
             <div>

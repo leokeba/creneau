@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleHelp, LogOut, Menu, X } from 'lucide-react'
+import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, CircleHelp, Menu, Settings, X } from 'lucide-react'
+import { AccountDialog } from './AccountDialog'
 import { initial, roleLabel } from './accounts'
 import { messageFrom } from './api'
 import { formatDate } from './format'
@@ -44,6 +45,7 @@ export function AppShell<Id extends string>({
 }) {
   const { user, logout } = useSession()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const today = useToday()
   const closeMenu = () => setMenuOpen(false)
 
@@ -76,10 +78,10 @@ export function AppShell<Id extends string>({
         {sidebarExtra?.(closeMenu)}
         <div className="sidebar-bottom">
           <div className="sidebar-help"><CircleHelp size={16} /><span>Besoin d’aide ?</span><ArrowRight size={14} /></div>
-          <button className="profile-button" onClick={() => void signOut()} type="button">
+          <button className="profile-button" onClick={() => { setAccountOpen(true); closeMenu() }} aria-label="Mon compte" type="button">
             <span className="profile-avatar">{initial(user.name)}</span>
             <span className="profile-copy"><strong>{user.name}</strong><small>{roleLabel(user.role)}</small></span>
-            <LogOut size={15} />
+            <Settings size={15} />
           </button>
         </div>
       </aside>
@@ -101,6 +103,7 @@ export function AppShell<Id extends string>({
       </main>
 
       {overlays}
+      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} onSignOut={() => void signOut()} />}
       {menuOpen && <button className="mobile-backdrop" aria-label="Fermer le menu" onClick={closeMenu} type="button" />}
     </div>
   )

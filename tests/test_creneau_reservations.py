@@ -2,6 +2,8 @@ import pytest
 
 from server.core.mail import EmailDeliveryError
 
+from .conftest import PASSWORD
+
 API = "/api/creneau"
 
 
@@ -404,3 +406,84 @@ def test_invalid_recurrences_are_rejected(clients, recurrence, message):
     response = create_request(member, "2026-11-16T10:00:00Z", "2026-11-16T11:00:00Z", recurrence)
     assert response.status_code == 422
     assert response.json()["detail"] == message
+
+
+# --- Cancellation by the organizer --------------------------------------------
+
+
+def test_members_cancel_their_approved_upcoming_bookings_and_admins_are_told(clients, mailer):
+    admin, member = clients
+    reservation_id = create_request(member, "2030-03-05T10:00:00Z", "2030-03-05T11:00:00Z").json()[
+        "reservations"
+    ][0]["id"]
+    assert admin.post(f"{API}/reservations/{reservation_id}/approve", json={}).status_code == 200
+
+    cancelled = member.post(f"{API}/reservations/{reservation_id}/cancel", json={})
+    assert cancelled.status_code == 200
+    assert cancelled.json()["reservations"][0]["status"] == "cancelled"
+    recipient, subject, body = mailer.sent[-1]
+    assert (recipient, subject) == ("ada@example.com", "Réservation annulée par son organisateur")
+    assert "Sam Member a annulé sa réservation « Atelier partagé »" in body
+
+
+def test_withdrawing_a_pending_request_does_not_email_admins(clients, mailer):
+    _, member = clients
+    reservation_id = create_request(member, "2030-03-05T10:00:00Z", "2030-03-05T11:00:00Z").json()[
+        "reservations"
+    ][0]["id"]
+    sent_before = len(mailer.sent)
+    assert member.post(f"{API}/reservations/{reservation_id}/cancel", json={}).status_code == 200
+    assert len(mailer.sent) == sent_before
+
+
+def test_members_cannot_cancel_an_approved_booking_that_has_started(clients):
+    admin, member = clients
+    reservation_id = create_request(member, "2026-01-05T10:00:00Z", "2026-01-05T11:00:00Z").json()[
+        "reservations"
+    ][0]["id"]
+    admin.post(f"{API}/reservations/{reservation_id}/approve", json={})
+
+    blocked = member.post(f"{API}/reservations/{reservation_id}/cancel", json={})
+    assert blocked.status_code == 409
+    assert admin.post(f"{API}/reservations/{reservation_id}/cancel", json={}).status_code == 200
+
+
+def test_members_cancel_the_rest_of_their_approved_series(clients):
+    admin, member = clients
+    created = create_request(
+        member,
+        "2030-03-04T10:00:00Z",
+        "2030-03-04T11:00:00Z",
+        {"frequency": "weekly", "until_date": "2030-03-25"},
+    )
+    first, second, *_ = created.json()["reservations"]
+    assert (
+        admin.post(f"{API}/reservations/{first['id']}/approve", json={"scope": "series"}).status_code == 200
+    )
+
+    cancelled = member.post(f"{API}/reservations/{second['id']}/cancel", json={"scope": "following"})
+    assert cancelled.status_code == 200
+    assert len(cancelled.json()["reservations"]) == 3
+    remaining = current(admin)
+    assert remaining[first["id"]]["status"] == "approved"
+    assert second["id"] not in remaining
+
+
+def test_every_admin_receives_new_requests(clients, make_client, mailer):
+    admin, member = clients
+    third = admin.post("/api/invitations").json()["token"]
+    other = (
+        make_client()
+        .post(
+            "/api/auth/register",
+            json={"name": "Lou", "email": "lou@example.com", "password": PASSWORD, "invite_token": third},
+        )
+        .json()["user"]
+    )
+    assert admin.patch(f"/api/members/{other['id']}", json={"role": "admin"}).status_code == 200
+
+    create_request(member, "2030-03-05T10:00:00Z", "2030-03-05T11:00:00Z")
+    recipients = {
+        recipient for recipient, subject, _ in mailer.sent if subject == "Nouvelle demande de réservation"
+    }
+    assert recipients == {"ada@example.com", "lou@example.com"}

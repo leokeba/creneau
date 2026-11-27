@@ -30,7 +30,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }, [])
 
   const session = useMemo<Session | null>(
-    () => (user ? { user, isAdmin: user.role === 'admin', logout } : null),
+    () => (user ? { user, isAdmin: user.role === 'admin', logout, updateUser: setUser } : null),
     [user, logout],
   )
 

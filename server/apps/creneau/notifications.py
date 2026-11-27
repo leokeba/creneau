@@ -60,6 +60,34 @@ def notify_new_request(
     return send_notifications(mailer, recipients, "Nouvelle demande de réservation", body, event=first.id)
 
 
+def notify_own_cancellation(
+    db: sqlite3.Connection,
+    mailer: Mailer,
+    tz: ZoneInfo,
+    actor: Account,
+    reservations: list[Reservation],
+) -> list[str]:
+    """Tell the other admins when an organizer cancels a confirmed booking of theirs."""
+    own = [reservation for reservation in reservations if reservation.user_id == actor.id]
+    if not own:
+        return []
+    recipients = [
+        row["email"]
+        for row in db.execute(
+            "SELECT email FROM users WHERE role = 'admin' AND active = 1 AND id != ?", (actor.id,)
+        )
+    ]
+    first = own[0]
+    body = (
+        f"Bonjour,\n\n{first.organizer} a annulé sa réservation « {first.title} » "
+        f"({_occurrences_text(len(own))}). Ces créneaux sont de nouveau libres :\n\n"
+        f"{_booking_lines(own, tz)}\n\n— Créneau"
+    )
+    return send_notifications(
+        mailer, recipients, "Réservation annulée par son organisateur", body, event=first.id
+    )
+
+
 def notify_decision(
     db: sqlite3.Connection,
     mailer: Mailer,

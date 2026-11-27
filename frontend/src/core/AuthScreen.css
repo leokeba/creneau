@@ -68,11 +68,21 @@
   margin-top: 3px;
 }
 
+.auth-notice {
+  color: #5e8068;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .auth-switch {
   margin-top: 18px;
   color: #8b9088;
   font-size: 10px;
   text-align: center;
+}
+
+.auth-switch + .auth-switch {
+  margin-top: 8px;
 }
 
 .auth-switch button {

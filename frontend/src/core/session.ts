@@ -5,6 +5,8 @@ export type Session = {
   user: User
   isAdmin: boolean
   logout: () => Promise<void>
+  /** Replace the signed-in account after it changed (e.g. a new name). */
+  updateUser: (user: User) => void
 }
 
 export const SessionContext = createContext<Session | null>(null)

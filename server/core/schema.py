@@ -66,4 +66,23 @@ MIGRATIONS = [
         "sessions_user_index",
         statements("CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id)"),
     ),
+    Migration(
+        3,
+        "password_resets",
+        statements(
+            # One-use links to choose a new password; only the token's hash is stored.
+            """
+            CREATE TABLE password_resets (
+                id TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL UNIQUE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_by TEXT REFERENCES users(id),
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT
+            )
+            """,
+            "CREATE INDEX password_resets_user_idx ON password_resets(user_id)",
+        ),
+    ),
 ]

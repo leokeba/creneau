@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 from server.core.auth import Account
@@ -43,6 +43,9 @@ from .recurrence import (
 class Outcome:
     reservations: list[Reservation]
     conflicts: list[Reservation] = field(default_factory=list)
+    # Cancellations only: which occurrences were approved before, so admins
+    # learn when a confirmed slot frees up.
+    previously_approved: set[str] = field(default_factory=set)
 
 
 # --- Guards ------------------------------------------------------------------
@@ -193,21 +196,35 @@ def reject(db: sqlite3.Connection, admin: Account, reservation_id: str, payload:
         return Outcome(repo.reservations_by_id(db, ids))
 
 
+def _member_may_cancel(row: sqlite3.Row, now: str) -> bool:
+    """Members withdraw their requests at any time, and cancel their approved
+    bookings until they start."""
+    return row["status"] == "pending" or (row["status"] == "approved" and row["starts_at"] > now)
+
+
 def cancel(db: sqlite3.Connection, user: Account, reservation_id: str, payload: Cancellation) -> Outcome:
+    now = to_db_time(datetime.now(UTC))
     with transaction(db):
         row = repo.get_reservation_row(db, reservation_id)
         _ensure_not_cancelled(row)
-        _ensure_member_may_change(user, row)
+        if not user.is_admin:
+            if row["user_id"] != user.id:
+                raise Forbidden("Vous pouvez annuler uniquement vos propres réservations.")
+            if not _member_may_cancel(row, now):
+                raise Conflict("Cette réservation a déjà commencé ou n’est plus active.")
         targets = _occurrences_in_scope(db, row, payload.scope)
         if not user.is_admin:
-            targets = [item for item in targets if item["status"] == "pending"]
+            targets = [item for item in targets if _member_may_cancel(item, now)]
         ids = [item["id"] for item in targets]
         # Cancelled occurrences become exceptions so series edits leave them alone.
         db.executemany(
             "UPDATE reservations SET status = 'cancelled', is_exception = 1 WHERE id = ?",
             [(item,) for item in ids],
         )
-        return Outcome(repo.reservations_by_id(db, ids))
+        return Outcome(
+            repo.reservations_by_id(db, ids),
+            previously_approved={item["id"] for item in targets if item["status"] == "approved"},
+        )
 
 
 # --- Edit ----------------------------------------------------------------------

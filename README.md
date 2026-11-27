@@ -11,9 +11,13 @@ The server is split into a shared `core` (accounts, sessions, invitations, mail,
 - Member accounts and booking requests; the first registered account is the administrator.
 - Invitation-only signup after setup, using one-time links that expire after seven days.
 - Admin member management with account deactivation and reactivation; reservation history is preserved.
+- Several administrators: admins promote and demote other accounts, and cannot change their own role, so the place always keeps one.
+- Password reset by email (one-hour link), or with a 24-hour link an admin creates and hands over; a reset signs out every other device.
+- "Mon compte": members change their display name and password.
 - Workspace email for invitations, new booking requests, decisions, and cancellations.
 - Health/readiness endpoints, persistent auth-attempt throttling, and online SQLite backups.
 - Administrator approval and rejection, with overlap indicators and explicit override.
+- Members withdraw their pending requests at any time and cancel their approved bookings until they start; admins are emailed when a confirmed slot frees up.
 - Multi-day bookings and weekly, biweekly, or custom-weekday recurrence.
 - Recurrence pattern editing for the remaining occurrences or the whole series.
 - Individual recurrence occurrences with one, following, or whole-series move scopes.
@@ -59,7 +63,7 @@ CRENEAU_SMTP_HOST=smtp-relay.gmail.com
 CRENEAU_SMTP_PORT=587
 ```
 
-For SMTP AUTH, also set `CRENEAU_SMTP_USERNAME` and `CRENEAU_SMTP_PASSWORD` together. Leave both unset when the Workspace relay authenticates by IP. Never commit mail credentials. Invitation emails contain the same one-use, shareable link shown in the admin screen; they are not restricted to the recipient address. Booking actions still succeed if mail delivery fails, and the UI reports the notification failure.
+For SMTP AUTH, also set `CRENEAU_SMTP_USERNAME` and `CRENEAU_SMTP_PASSWORD` together. Leave both unset when the Workspace relay authenticates by IP. Never commit mail credentials. Invitation emails contain the same one-use, shareable link shown in the admin screen; they are not restricted to the recipient address. Links in emails use `CRENEAU_PUBLIC_URL`, which must be HTTPS unless it points at the local network (`localhost`, a `.local` mDNS name, or a private IP). Password reset requests always answer the same way, so they do not reveal which addresses have accounts; delivery failures are only logged. Booking actions still succeed if mail delivery fails, and the UI reports the notification failure.
 
 ## Backups and health checks
 
